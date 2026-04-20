@@ -1,122 +1,144 @@
+import 'dart:io';
+import 'package:erp_system/core/network/http_client.dart';
+import 'package:erp_system/features/activation/cubit/activation_cubit.dart';
+import 'package:erp_system/features/activation/data/activation_repository.dart';
+import 'package:erp_system/features/admins/cubit/admins_cubit.dart';
+import 'package:erp_system/features/admins/data/admin_repository.dart';
+import 'package:erp_system/features/auth/cubit/auth_cubit.dart';
+import 'package:erp_system/features/auth/cubit/auth_state.dart';
+import 'package:erp_system/features/auth/data/auth_repository.dart';
+import 'package:erp_system/features/auth/ui/login_screen.dart';
+import 'package:erp_system/features/client_requests/cubit/client_request_cubit.dart';
+import 'package:erp_system/features/client_requests/data/client_request_repository.dart';
+import 'package:erp_system/features/dashboard/ui/dashboard_shell.dart';
+import 'package:erp_system/features/license_logs/cubit/license_log_cubit.dart';
+import 'package:erp_system/features/license_logs/data/license_log_repository.dart';
+import 'package:erp_system/features/setup/cubit/setup_cubit.dart';
+import 'package:erp_system/features/setup/data/setup_repository.dart';
+import 'package:erp_system/features/splash/splach_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+// ── Global HTTP client (shared, single instance) ──────────────────────────────
+final _http = HttpClient();
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Color(0xFF000C18),
+    ),
+  );
+  runApp(const OnsetWayApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class OnsetWayApp extends StatelessWidget {
+  const OnsetWayApp({super.key});
 
-  // This widget is the root of your application.
-  @override
+ @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+    return MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider(create: (_) => AuthRepository(_http)),
+        RepositoryProvider(create: (_) => AdminsRepository(_http)),
+        RepositoryProvider(create: (_) => ActivationRepository(_http)),
+        RepositoryProvider(create: (_) => SetupRepository(_http)),
+        RepositoryProvider(create: (_) => ClientRequestRepository(_http)),
+        RepositoryProvider(create: (_) => LicenseLogRepository(_http)),
+      ],
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (ctx) => AuthCubit(ctx.read<AuthRepository>())),
+          BlocProvider(create: (ctx) => AdminsCubit(ctx.read<AdminsRepository>())),
+          BlocProvider(create: (ctx) => ActivationCubit(ctx.read<ActivationRepository>())),
+          BlocProvider(create: (ctx) => SetupCubit(ctx.read<SetupRepository>())),
+          BlocProvider(create: (ctx) => ClientRequestCubit(ctx.read<ClientRequestRepository>())),
+          BlocProvider(create: (ctx) => LicenseLogCubit(ctx.read<LicenseLogRepository>())),
+        ],
+        child: MaterialApp(
+          title: 'OnsetWay Smart ERP',
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: const Color(0xFF0D3D6B),
+            fontFamily: 'Cairo',
+          ),
+          initialRoute: '/',
+          routes: {
+            '/':          (_) => const _SplashRouter(),
+            '/login':     (_) => const LoginScreen(),
+            '/dashboard': (_) => const _DashboardGuard(),
+          },
+        ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+// ── Splash → Login/Dashboard router ──────────────────────────────────────────
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
+class _SplashRouter extends StatefulWidget {
+  const _SplashRouter();
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<_SplashRouter> createState() => _SplashRouterState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _SplashRouterState extends State<_SplashRouter> {
+  bool _animDone = false;
+  bool _authDone = false;
+  bool _loggedIn = false;
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+  @override
+  void initState() {
+    super.initState();
+    _checkAuth();
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _animDone = true);
+      _maybeNavigate();
     });
   }
 
+  Future<void> _checkAuth() async {
+    final cubit = context.read<AuthCubit>();
+    await cubit.checkSession();
+    final state = cubit.state;
+    _loggedIn = state is AuthSuccess;
+    _authDone = true;
+    _maybeNavigate();
+  }
+
+  void _maybeNavigate() {
+    if (!_animDone || !_authDone) return;
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(
+      context,
+      _loggedIn ? '/dashboard' : '/login',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => const OnsetWaySmartLogo();
+}
+
+// ── Dashboard guard (redirect to login if not authenticated) ──────────────────
+
+class _DashboardGuard extends StatelessWidget {
+  const _DashboardGuard();
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
+    return BlocListener<AuthCubit, AuthState>(
+      listener: (ctx, state) {
+        if (state is AuthLoggedOut)
+          Navigator.pushReplacementNamed(ctx, '/login');
+      },
+      child: const DashboardShell(),
     );
   }
 }
